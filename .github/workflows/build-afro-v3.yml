@@ -34,7 +34,7 @@ jobs:
                       ls=raw.decode("ascii",errors="replace").splitlines()
                       oid=next((x.split(":",1)[1].strip() for x in ls if x.startswith("oid sha256:")),None)
                       size=next((int(x.split(":",1)[1].strip()) for x in ls if x.startswith("size:")),None)
-                      if not oid or size is None:\n                    print("Malformed LFS pointer file:",p)\n                    print(raw.decode("ascii",errors="replace"))\n                    raise RuntimeError("Bad LFS pointer metadata: "+str(p))
+                      if not oid or size is None:\n                print("Malformed LFS pointer file:",p)\n                print(raw.decode("ascii",errors="replace"))\n                raise RuntimeError("Bad LFS pointer metadata: "+str(p))
                       pointers.append((p,oid,size))
           if not pointers: print("No LFS pointers"); raise SystemExit(0)
           endpoint="https://github.com/liveafricanroleplay-dot/Jones-files.git/info/lfs/objects/batch"
