@@ -1,0 +1,43 @@
+name: Build AFRO CITY RP V3 APK
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-afro-v3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download original V3 launcher source ZIP
+        run: |
+          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/AFRO_CITY_RP_launcher_V3.zip" -o source.zip
+      - name: Extract original source
+        run: |
+          unzip -q source.zip
+          test -f launcher/gradlew
+          test -f launcher/app/build.gradle.kts
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.2.11394342" "cmake;3.22.1"
+      - name: Build Debug APK
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AFRO-CITY-RP-V3-debug-APK
+          path: launcher/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
