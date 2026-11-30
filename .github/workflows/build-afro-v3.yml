@@ -14,13 +14,59 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download original V3 launcher source ZIP
-        run: |
-          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/AFRO_CITY_RP_launcher_V3.zip" -o source.zip
+        run: curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/AFRO_CITY_RP_launcher_V3.zip" -o source.zip
       - name: Extract original source
         run: |
           unzip -q source.zip
           test -f launcher/gradlew
           test -f launcher/app/build.gradle.kts
+      - name: Restore Git LFS binary libraries from pointer files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, urllib.request, os
+          root=pathlib.Path("launcher"); pointers=[]
+          for p in root.rglob("*"):
+              if p.is_file():
+                  raw=p.read_bytes()
+                  if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                      ls=raw.decode("ascii",errors="replace").splitlines()
+                      oid=next((x.split(":",1)[1].strip() for x in ls if x.startswith("oid sha256:")),None)
+                      size=next((int(x.split(":",1)[1].strip()) for x in ls if x.startswith("size:")),None)
+                      if not oid or size is None: raise RuntimeError("Bad LFS pointer: "+str(p))
+                      pointers.append((p,oid,size))
+          if not pointers: print("No LFS pointers"); raise SystemExit(0)
+          endpoint="https://github.com/liveafricanroleplay-dot/Jones-files.git/info/lfs/objects/batch"
+          payload=json.dumps({"operation":"download","transfers":["basic"],"objects":[{"oid":o,"size":s} for _,o,s in pointers]}).encode()
+          req=urllib.request.Request(endpoint,data=payload,headers={"Accept":"application/vnd.git-lfs+json","Content-Type":"application/vnd.git-lfs+json","Authorization":"Bearer "+os.environ["GH_TOKEN"]})
+          with urllib.request.urlopen(req,timeout=60) as r: batch=json.load(r)
+          objects={o["oid"]:o for o in batch.get("objects",[])}
+          for p,oid,size in pointers:
+              obj=objects.get(oid)
+              if not obj or "error" in obj: raise RuntimeError("LFS unavailable for "+str(p)+": "+str(obj))
+              act=obj.get("actions",{}).get("download")
+              if not act: raise RuntimeError("No LFS download action: "+oid)
+              with urllib.request.urlopen(urllib.request.Request(act["href"],headers=act.get("header",{})),timeout=180) as r,p.open("wb") as out:
+                  h=hashlib.sha256(); n=0
+                  while True:
+                      b=r.read(1024*1024)
+                      if not b: break
+                      out.write(b); h.update(b); n+=len(b)
+              if n!=size or h.hexdigest()!=oid:
+                  p.unlink(missing_ok=True); raise RuntimeError("LFS checksum/size failed: "+str(p))
+              print("Restored verified LFS object:",p,n)
+          print("Restored",len(pointers),"LFS objects.")
+          PY
+      - name: Verify native libraries are actual binaries
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          so=list(Path("launcher/app/src/main").rglob("*.so"))
+          bad=[str(p) for p in so if p.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1")]
+          if bad: raise SystemExit("LFS placeholders remain:\n"+"\n".join(bad))
+          print(f"Verified {len(so)} shared libraries; no LFS placeholders.")
+          PY
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
