@@ -20,6 +20,25 @@ jobs:
           unzip -q source.zip
           test -f launcher/gradlew
           test -f launcher/app/build.gradle.kts
+      - name: Restore official AML libraries missing from Git LFS
+        run: |
+          curl -fL "https://github.com/RusJJ/AndroidModLoader/releases/download/1.2.1/AML_Libraries.zip" -o AML_Libraries.zip
+          unzip -q AML_Libraries.zip -d aml-libs
+          python3 - <<'PY'
+          import hashlib, pathlib, shutil
+          root=pathlib.Path("launcher")
+          libs={"arm64-v8a":pathlib.Path("aml-libs/arm64-v8a/libAML.so"),"armeabi-v7a":pathlib.Path("aml-libs/armeabi-v7a/libAML.so")}
+          expected={"arm64-v8a":"64910dd8df8d66ec4b0976292175c9b7bd99ebef342b28dc10ed8c9fb71ff9dd"}
+          for abi,src in libs.items():
+              if not src.is_file(): raise SystemExit("AML release missing: "+str(src))
+              digest=hashlib.sha256(src.read_bytes()).hexdigest()
+              if abi in expected and digest!=expected[abi]: raise SystemExit("ARM64 AML checksum mismatch: "+digest)
+              destinations=[p for p in root.rglob("libAML.so") if abi in str(p.parent)]
+              if not destinations: raise SystemExit("No launcher destination found for ABI "+abi)
+              for dst in destinations:
+                  shutil.copy2(src,dst)
+                  print("Restored official AML library:",dst,"SHA256",digest)
+          PY
       - name: Restore Git LFS binary libraries from pointer files
         env:
           GH_TOKEN: ${{ github.token }}
