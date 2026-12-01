@@ -113,7 +113,7 @@ jobs:
           def arch_of(p):
               try:
                   b=p.read_bytes()[:20]
-                  if b[:4]!=b"\\x7fELF": return None
+                  if b[:4]!=b"\x7fELF": return None
                   machine=struct.unpack("<H",b[18:20])[0]
                   return "arm64-v8a" if machine==183 else "armeabi-v7a" if machine==40 else None
               except Exception: return None
