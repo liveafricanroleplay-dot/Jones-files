@@ -135,6 +135,9 @@ jobs:
           PY
       - name: Build official OpenAL Soft fallback for missing LFS libraries
         run: |
+          # Pin SDK CMake 3.22.1; runner CMake 4.x triggers C++ module scans incompatible with NDK clang.
+          export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+          cmake --version
           OPENAL_SRC=""
           while IFS= read -r CMAKE_FILE; do
             if grep -q "cmake_minimum_required" "$CMAKE_FILE" && grep -q "project(" "$CMAKE_FILE"; then
