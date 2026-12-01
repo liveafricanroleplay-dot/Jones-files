@@ -98,9 +98,10 @@ jobs:
           mkdir -p recovery-archives monetloader-recovery openal-recovery
           curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader-main.zip" -o recovery-archives/MonetLoader-main.zip
           curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader.zip" -o recovery-archives/MonetLoader.zip
-          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/openal-soft-master.zip" -o recovery-archives/openal-soft-master.zip
+          # Use a tagged upstream OpenAL Soft release instead of a potentially mixed snapshot.
+          curl -fL "https://github.com/kcat/openal-soft/archive/refs/tags/1.23.1.zip" -o recovery-archives/openal-soft-1.23.1.zip
           unzip -q recovery-archives/MonetLoader-main.zip -d monetloader-recovery
-          unzip -q recovery-archives/openal-soft-master.zip -d openal-recovery
+          unzip -q recovery-archives/openal-soft-1.23.1.zip -d openal-recovery
           unzip -q recovery-archives/MonetLoader.zip -d monetloader-binaries
           echo "Uploaded recovery ZIPs downloaded and extracted."
       - name: Recover LuaJIT and MonetLoader binaries from uploaded archive when present
