@@ -78,10 +78,8 @@ jobs:
           for p,oid,size in pointers:
               obj=objects.get(oid)
               if not obj or "error" in obj:
-                  if p.name in ("libmonetloader.so","libOpenAL64.so"):
-                      print("Skipping unavailable native LFS object; official-source recovery step will build it:",p,obj)
-                      continue
-                  raise RuntimeError("LFS unavailable for "+str(p)+": "+str(obj))
+                  print("MISSING LFS OBJECT:",p,"OID:",oid,"SIZE:",size,"ERROR:",obj)
+                  continue
               act=obj.get("actions",{}).get("download")
               if not act: raise RuntimeError("No LFS download action: "+oid)
               with urllib.request.urlopen(urllib.request.Request(act["href"],headers=act.get("header",{})),timeout=180) as r,p.open("wb") as out:
