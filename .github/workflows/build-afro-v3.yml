@@ -39,21 +39,6 @@ jobs:
                   shutil.copy2(src,dst)
                   print("Restored official AML library:",dst,"SHA256",digest)
           PY
-      - name: Build official MonetLoader fallback for missing LFS binaries
-        run: |
-          git clone --depth 1 https://github.com/arvcx/MonetLoader.git monetloader-src
-          for ABI in arm64-v8a armeabi-v7a; do
-            cmake -S monetloader-src -B "monetloader-build-$ABI" \
-              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
-            cmake --build "monetloader-build-$ABI" --parallel
-            OUT="$(find "monetloader-build-$ABI" -name 'libmonetloader.so' -type f -print -quit)"
-            test -n "$OUT"
-            DEST="$(find launcher/app/src/main/jniLibs -type d -path "*/$ABI" -print -quit)"
-            test -n "$DEST"
-            cp "$OUT" "$DEST/libmonetloader.so"
-            echo "Built MonetLoader fallback for $ABI from upstream source."
-          done
       - name: Restore Git LFS binary libraries from pointer files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,6 +104,21 @@ jobs:
         run: |
           sdkmanager --sdk_root="$ANDROID_HOME" --licenses
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "ndk;26.2.11394342" "cmake;3.22.1"
+      - name: Build official MonetLoader fallback for missing LFS binaries
+        run: |
+          git clone --depth 1 https://github.com/arvcx/MonetLoader.git monetloader-src
+          for ABI in arm64-v8a armeabi-v7a; do
+            cmake -S monetloader-src -B "monetloader-build-$ABI" \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
+            cmake --build "monetloader-build-$ABI" --parallel
+            OUT="$(find "monetloader-build-$ABI" -name 'libmonetloader.so' -type f -print -quit)"
+            test -n "$OUT"
+            DEST="$(find launcher/app/src/main/jniLibs -type d -path "*/$ABI" -print -quit)"
+            test -n "$DEST"
+            cp "$OUT" "$DEST/libmonetloader.so"
+            echo "Built MonetLoader fallback for $ABI from upstream source."
+          done
       - name: Build Debug APK
         working-directory: launcher
         run: |
