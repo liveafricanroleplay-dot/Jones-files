@@ -93,6 +93,46 @@ jobs:
               print("Restored verified LFS object:",p,n)
           print("Restored",len(pointers),"LFS objects.")
           PY
+      - name: Download uploaded recovery archives from repository
+        run: |
+          mkdir -p recovery-archives monetloader-recovery openal-recovery
+          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader-main.zip" -o recovery-archives/MonetLoader-main.zip
+          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader.zip" -o recovery-archives/MonetLoader.zip
+          curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/openal-soft-master.zip" -o recovery-archives/openal-soft-master.zip
+          unzip -q recovery-archives/MonetLoader-main.zip -d monetloader-recovery
+          unzip -q recovery-archives/openal-soft-master.zip -d openal-recovery
+          unzip -q recovery-archives/MonetLoader.zip -d monetloader-binaries
+          echo "Uploaded recovery ZIPs downloaded and extracted."
+      - name: Recover LuaJIT and MonetLoader binaries from uploaded archive when present
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, struct
+          base=pathlib.Path("launcher/app/src/main/jniLibs")
+          roots=[pathlib.Path("monetloader-binaries"),pathlib.Path("monetloader-recovery")]
+          wanted={"libluajit-5.1.so","libmonetloader.so"}
+          def arch_of(p):
+              try:
+                  b=p.read_bytes()[:20]
+                  if b[:4]!=b"\\x7fELF": return None
+                  machine=struct.unpack("<H",b[18:20])[0]
+                  return "arm64-v8a" if machine==183 else "armeabi-v7a" if machine==40 else None
+              except Exception: return None
+          for name in wanted:
+              found={}
+              for root in roots:
+                  if root.exists():
+                      for p in root.rglob(name):
+                          abi=arch_of(p)
+                          if abi and abi not in found: found[abi]=p
+              for abi,src in found.items():
+                  dsts=list(base.rglob(abi))
+                  if not dsts: raise SystemExit(f"No jniLibs destination for {abi}")
+                  dst=dsts[0]/name
+                  shutil.copy2(src,dst)
+                  print(f"Recovered {name} for {abi} from {src} -> {dst}")
+              missing=[a for a in ("arm64-v8a","armeabi-v7a") if a not in found]
+              if missing: print(f"No archive binary found for {name} ABI(s): {missing}; source build/remaining recovery may be needed")
+          PY
       - name: Verify native libraries are actual binaries
         run: |
           python3 - <<'PY'
@@ -104,9 +144,9 @@ jobs:
           PY
       - name: Build official OpenAL Soft fallback for missing LFS libraries
         run: |
-          git clone --depth 1 https://github.com/kcat/openal-soft.git openal-soft-src
+          OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -path "*openal-soft*" -print -quit | xargs -r dirname)"\n          if [ -z "$OPENAL_SRC" ]; then OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"; fi\n          test -f "$OPENAL_SRC/CMakeLists.txt"
           for ABI in arm64-v8a armeabi-v7a; do
-            cmake -S openal-soft-src -B "openal-build-$ABI" -G Ninja \
+            cmake -S "$OPENAL_SRC" -B "openal-build-$ABI" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release \
               -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_UTILS=OFF -DALSOFT_NO_CONFIG_UTIL=ON
@@ -120,9 +160,9 @@ jobs:
           done
       - name: Build official MonetLoader fallback for missing LFS binaries
         run: |
-          git clone --depth 1 https://github.com/arvcx/MonetLoader.git monetloader-src
+          MONET_SRC="$(find monetloader-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"\n          test -f "$MONET_SRC/CMakeLists.txt"
           for ABI in arm64-v8a armeabi-v7a; do
-            cmake -S monetloader-src -B "monetloader-build-$ABI" \
+            cmake -S "$MONET_SRC" -B "monetloader-build-$ABI" \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
             cmake --build "monetloader-build-$ABI" --parallel
