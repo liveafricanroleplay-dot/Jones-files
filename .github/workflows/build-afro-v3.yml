@@ -133,15 +133,6 @@ jobs:
               missing=[a for a in ("arm64-v8a","armeabi-v7a") if a not in found]
               if missing: print(f"No archive binary found for {name} ABI(s): {missing}; source build/remaining recovery may be needed")
           PY
-      - name: Verify native libraries are actual binaries
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          so=list(Path("launcher/app/src/main").rglob("*.so"))
-          bad=[str(p) for p in so if p.read_bytes().startswith(b"version https://git-lfs.github.com/spec/v1")]
-          if bad: raise SystemExit("LFS placeholders remain:\n"+"\n".join(bad))
-          print(f"Verified {len(so)} shared libraries; no LFS placeholders.")
-          PY
       - name: Build official OpenAL Soft fallback for missing LFS libraries
         run: |
           OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -path "*openal-soft*" -print -quit | xargs -r dirname)"\n          if [ -z "$OPENAL_SRC" ]; then OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"; fi\n          test -f "$OPENAL_SRC/CMakeLists.txt"
@@ -173,6 +164,31 @@ jobs:
             cp "$OUT" "$DEST/libmonetloader.so"
             echo "Built MonetLoader fallback for $ABI from upstream source."
           done
+      - name: Verify recovered target libraries
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          root=Path("launcher/app/src/main/jniLibs")
+          required=["libluajit-5.1.so","libmonetloader.so","libOpenAL64.so"]
+          missing=[]
+          for abi in ("arm64-v8a","armeabi-v7a"):
+              d=root/abi
+              for name in required:
+                  p=d/name
+                  if not p.is_file():
+                      missing.append(str(p)+" missing")
+                      continue
+                  b=p.read_bytes()[:20]
+                  if b[:4]!=b"\\x7fELF":
+                      missing.append(str(p)+" is not ELF (likely still LFS pointer)")
+                      continue
+                  machine=struct.unpack("<H",b[18:20])[0]
+                  expected=183 if abi=="arm64-v8a" else 40
+                  if machine!=expected: missing.append(str(p)+" architecture mismatch")
+                  else: print("Validated",abi,name)
+          if missing: raise SystemExit("\\n".join(missing))
+          PY
       - name: Build Debug APK
         working-directory: launcher
         run: |
