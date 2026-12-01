@@ -135,7 +135,9 @@ jobs:
           PY
       - name: Build official OpenAL Soft fallback for missing LFS libraries
         run: |
-          OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -path "*openal-soft*" -print -quit | xargs -r dirname)"\n          if [ -z "$OPENAL_SRC" ]; then OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"; fi\n          test -f "$OPENAL_SRC/CMakeLists.txt"
+          OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -path "*openal-soft*" -print -quit | xargs -r dirname)"
+          if [ -z "$OPENAL_SRC"; then OPENAL_SRC="$(find openal-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"; fi
+          test -f "$OPENAL_SRC/CMakeLists.txt"
           for ABI in arm64-v8a armeabi-v7a; do
             cmake -S "$OPENAL_SRC" -B "openal-build-$ABI" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
@@ -151,7 +153,8 @@ jobs:
           done
       - name: Build official MonetLoader fallback for missing LFS binaries
         run: |
-          MONET_SRC="$(find monetloader-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"\n          test -f "$MONET_SRC/CMakeLists.txt"
+          MONET_SRC="$(find monetloader-recovery -name CMakeLists.txt -print -quit | xargs -r dirname)"
+          test -f "$MONET_SRC/CMakeLists.txt"
           for ABI in arm64-v8a armeabi-v7a; do
             cmake -S "$MONET_SRC" -B "monetloader-build-$ABI" \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
