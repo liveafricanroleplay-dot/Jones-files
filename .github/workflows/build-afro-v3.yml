@@ -180,14 +180,14 @@ jobs:
                       missing.append(str(p)+" missing")
                       continue
                   b=p.read_bytes()[:20]
-                  if b[:4]!=b"\\x7fELF":
+                  if b[:4]!=b"\x7fELF":
                       missing.append(str(p)+" is not ELF (likely still LFS pointer)")
                       continue
                   machine=struct.unpack("<H",b[18:20])[0]
                   expected=183 if abi=="arm64-v8a" else 40
                   if machine!=expected: missing.append(str(p)+" architecture mismatch")
                   else: print("Validated",abi,name)
-          if missing: raise SystemExit("\\n".join(missing))
+          if missing: raise SystemExit("\n".join(missing))
           PY
       - name: Build Debug APK
         working-directory: launcher
