@@ -36,7 +36,11 @@ jobs:
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-34" "build-tools;34.0.0" "ndk;26.2.11394342" "cmake;3.22.1"
       - name: Restore official AML libraries missing from Git LFS
         run: |
-          curl -fL "https://github.com/RusJJ/AndroidModLoader/releases/download/1.2.1/AML_Libraries.zip" -o AML_Libraries.zip
+          # Retry release URL; fall back to the asset API if the release redirect fails.
+curl -fL --retry 4 --retry-all-errors --retry-delay 2 "https://github.com/RusJJ/AndroidModLoader/releases/download/1.2.1/AML_Libraries.zip" -o AML_Libraries.zip || {
+  rm -f AML_Libraries.zip
+  curl -fL --retry 4 --retry-all-errors --retry-delay 2 -H "Accept: application/octet-stream" "https://api.github.com/repos/RusJJ/AndroidModLoader/releases/assets/143735710" -o AML_Libraries.zip
+}
           unzip -q AML_Libraries.zip -d aml-libs
           python3 - <<'PY'
           import hashlib, pathlib, shutil
