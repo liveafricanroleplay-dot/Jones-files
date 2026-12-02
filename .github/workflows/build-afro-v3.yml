@@ -99,21 +99,25 @@ jobs:
           PY
       - name: Download uploaded recovery archives from repository
         run: |
-          mkdir -p recovery-archives monetloader-recovery openal-recovery
+          mkdir -p recovery-archives monetloader-recovery monetloader-upstream openal-recovery
           curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader-main.zip" -o recovery-archives/MonetLoader-main.zip
           curl -fL "https://raw.githubusercontent.com/liveafricanroleplay-dot/Jones-files/main/MonetLoader.zip" -o recovery-archives/MonetLoader.zip
+          # The two uploaded MonetLoader archives contain partial folders only. Restore the
+          # matching complete upstream 3.8.0 source tree at its verified immutable commit.
+          curl -fL "https://github.com/xefinity/MonetLoaderOSS/archive/9fa9fdb305634e6012734e7e10c38bb9bff2a9cd.zip" -o recovery-archives/MonetLoader-upstream.zip
           # Use a tagged upstream OpenAL Soft release instead of a potentially mixed snapshot.
           curl -fL "https://github.com/kcat/openal-soft/archive/refs/tags/1.23.1.zip" -o recovery-archives/openal-soft-1.23.1.zip
           unzip -q recovery-archives/MonetLoader-main.zip -d monetloader-recovery
-          unzip -q recovery-archives/openal-soft-1.23.1.zip -d openal-recovery
           unzip -q recovery-archives/MonetLoader.zip -d monetloader-binaries
-          echo "Uploaded recovery ZIPs downloaded and extracted."
+          unzip -q recovery-archives/MonetLoader-upstream.zip -d monetloader-upstream
+          unzip -q recovery-archives/openal-soft-1.23.1.zip -d openal-recovery
+          echo "Uploaded recovery ZIPs and pinned MonetLoader source downloaded and extracted."
       - name: Recover LuaJIT and MonetLoader binaries from uploaded archive when present
         run: |
           python3 - <<'PY'
           import pathlib, shutil, struct
           base=pathlib.Path("launcher/app/src/main/jniLibs")
-          roots=[pathlib.Path("monetloader-binaries"),pathlib.Path("monetloader-recovery")]
+          roots=[pathlib.Path("monetloader-upstream"),pathlib.Path("monetloader-binaries"),pathlib.Path("monetloader-recovery")]
           wanted={"libluajit-5.1.so","libmonetloader.so"}
           def arch_of(p):
               try:
@@ -174,21 +178,23 @@ jobs:
           done
       - name: Build official MonetLoader fallback for missing LFS binaries
         run: |
+          export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+          cmake --version
           MONET_SRC=""
           while IFS= read -r CMAKE_FILE; do
-            if grep -q "cmake_minimum_required" "$CMAKE_FILE" && grep -q "project(" "$CMAKE_FILE"; then
+            if grep -Eiq 'project[[:space:]]*\([[:space:]]*monetloader([[:space:]]|$)' "$CMAKE_FILE"; then
               MONET_SRC="$(dirname "$CMAKE_FILE")"
               break
             fi
-          done < <(find monetloader-recovery -name CMakeLists.txt -type f)
+          done < <(find monetloader-upstream -maxdepth 3 -name CMakeLists.txt -type f)
           if [ -z "$MONET_SRC" ]; then
-            echo "No valid MonetLoader CMake root found; candidates:"
-            find monetloader-recovery -name CMakeLists.txt -type f -print
+            echo "Pinned MonetLoader project root was not found; candidate CMake files:"
+            find monetloader-upstream -name CMakeLists.txt -type f -print
             exit 1
           fi
-          echo "Selected MonetLoader source root: $MONET_SRC"
+          echo "Selected MonetLoader project root: $MONET_SRC"
           for ABI in arm64-v8a armeabi-v7a; do
-            cmake -S "$MONET_SRC" -B "monetloader-build-$ABI" \
+            cmake -S "$MONET_SRC" -B "monetloader-build-$ABI" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.2.11394342/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
             cmake --build "monetloader-build-$ABI" --parallel
@@ -197,7 +203,7 @@ jobs:
             DEST="$(find launcher/app/src/main/jniLibs -type d -path "*/$ABI" -print -quit)"
             test -n "$DEST"
             cp "$OUT" "$DEST/libmonetloader.so"
-            echo "Built MonetLoader fallback for $ABI from upstream source."
+            echo "Built MonetLoader 3.8.0 fallback for $ABI."
           done
       - name: Verify recovered target libraries
         run: |
