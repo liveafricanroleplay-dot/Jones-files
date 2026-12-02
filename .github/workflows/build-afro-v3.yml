@@ -112,13 +112,58 @@ jobs:
           unzip -q recovery-archives/MonetLoader-upstream.zip -d monetloader-upstream
           unzip -q recovery-archives/openal-soft-1.23.1.zip -d openal-recovery
           echo "Uploaded recovery ZIPs and pinned MonetLoader source downloaded and extracted."
+      - name: Restore official BASS and GlossHook native dependencies
+        run: |
+          mkdir -p native-dependency-recovery/glosshook native-dependency-recovery/bass-ssl native-dependency-recovery/bass-fx
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 "https://github.com/XMDS/GlossHook/releases/download/v1.9.5/GlossHook.1.9.5.zip" -o native-dependency-recovery/GlossHook.1.9.5.zip
+          echo "3e964dc5d3dc8f49647a3fc2415ac8d0978fde508579db573df9d4b0a4e923bf  native-dependency-recovery/GlossHook.1.9.5.zip" | sha256sum -c -
+          unzip -q native-dependency-recovery/GlossHook.1.9.5.zip -d native-dependency-recovery/glosshook
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 "https://www.un4seen.com/files/bass_ssl-android.zip" -o native-dependency-recovery/bass_ssl-android.zip
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 "https://www.un4seen.com/files/z/0/bass_fx24-android.zip" -o native-dependency-recovery/bass_fx24-android.zip
+          unzip -q native-dependency-recovery/bass_ssl-android.zip -d native-dependency-recovery/bass-ssl
+          unzip -q native-dependency-recovery/bass_fx24-android.zip -d native-dependency-recovery/bass-fx
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil, struct
+          vendor=Path("launcher/app/src/main/cpp/samp/vendor")
+          gloss_root=Path("native-dependency-recovery/glosshook")
+          for folder,abi,expected in (("ARM","armeabi-v7a",40),("ARM64","arm64-v8a",183)):
+              src=gloss_root/"lib"/folder/"libGlossHook.so"
+              if not src.is_file(): raise SystemExit(f"Official GlossHook library missing: {src}")
+              b=src.read_bytes()[:20]
+              if b[:4]!=b"\x7fELF" or struct.unpack("<H",b[18:20])[0]!=expected:
+                  raise SystemExit(f"Official GlossHook ABI check failed: {src}")
+              dst=vendor/"GlossHook"/"libs"/folder/"libGlossHook.so"
+              shutil.copy2(src,dst)
+              print(f"Restored verified GlossHook {abi}: {dst}")
+          def arch(p):
+              b=p.read_bytes()[:20]
+              if b[:4]!=b"\x7fELF": return None
+              m=struct.unpack("<H",b[18:20])[0]
+              return "arm64-v8a" if m==183 else "armeabi-v7a" if m==40 else None
+          for name,root in (("libbass_ssl.so",Path("native-dependency-recovery/bass-ssl")),("libbass_fx.so",Path("native-dependency-recovery/bass-fx"))):
+              found={}
+              for p in root.rglob(name):
+                  abi=arch(p)
+                  if abi and abi not in found: found[abi]=p
+              for abi in ("arm64-v8a","armeabi-v7a"):
+                  if abi not in found: raise SystemExit(f"Official {name} package has no valid {abi} library")
+                  dst=vendor/"bass"/"libs"/abi/name
+                  shutil.copy2(found[abi],dst)
+                  print(f"Restored verified {name} for {abi}: {dst}")
+          PY
+
       - name: Recover LuaJIT and MonetLoader binaries from uploaded archive when present
         run: |
           python3 - <<'PY'
-          import pathlib, shutil, struct
+          import hashlib, pathlib, shutil, struct
           base=pathlib.Path("launcher/app/src/main/jniLibs")
           roots=[pathlib.Path("monetloader-upstream"),pathlib.Path("monetloader-binaries"),pathlib.Path("monetloader-recovery")]
           wanted={"libluajit-5.1.so","libmonetloader.so"}
+          expected_luajit={
+              "arm64-v8a":"1f56648684d02dd22093bbc18bd5f78c39985b7a21af82d9810c00e92fffc06d",
+              "armeabi-v7a":"c93e88c027db451aea500a794fc9b2a9a4e7175453459e86919ab7a71d1f4c0c",
+          }
           def arch_of(p):
               try:
                   b=p.read_bytes()[:20]
@@ -131,14 +176,20 @@ jobs:
               for root in roots:
                   if root.exists():
                       for p in root.rglob(name):
+                          if name=="libluajit-5.1.so" and "shared_release" not in p.parts:
+                              continue
                           abi=arch_of(p)
                           if abi and abi not in found: found[abi]=p
               for abi,src in found.items():
+                  if name=="libluajit-5.1.so":
+                      digest=hashlib.sha256(src.read_bytes()).hexdigest()
+                      if digest!=expected_luajit[abi]:
+                          raise SystemExit(f"LuaJIT release hash mismatch for {abi}: {digest}")
                   dsts=list(base.rglob(abi))
                   if not dsts: raise SystemExit(f"No jniLibs destination for {abi}")
                   dst=dsts[0]/name
                   shutil.copy2(src,dst)
-                  print(f"Recovered {name} for {abi} from {src} -> {dst}")
+                  print(f"Recovered verified {name} for {abi} from {src} -> {dst}")
               missing=[a for a in ("arm64-v8a","armeabi-v7a") if a not in found]
               if missing: print(f"No archive binary found for {name} ABI(s): {missing}; source build/remaining recovery may be needed")
           PY
@@ -173,8 +224,10 @@ jobs:
             fi
             DEST="$(find launcher/app/src/main/jniLibs -type d -path "*/$ABI" -print -quit)"
             test -n "$DEST"
-            cp "$OUT" "$DEST/libOpenAL64.so"
-            echo "Built OpenAL Soft fallback for $ABI."
+            LIB_NAME="libOpenAL64.so"
+            if [ "$ABI" = "armeabi-v7a" ]; then LIB_NAME="libOpenAL32.so"; fi
+            cp "$OUT" "$DEST/$LIB_NAME"
+            echo "Built OpenAL Soft fallback for $ABI as $LIB_NAME."
           done
       - name: Build official MonetLoader fallback for missing LFS binaries
         run: |
@@ -211,23 +264,29 @@ jobs:
           from pathlib import Path
           import struct
           root=Path("launcher/app/src/main/jniLibs")
-          required=["libluajit-5.1.so","libmonetloader.so","libOpenAL64.so"]
+          vendor=Path("launcher/app/src/main/cpp/samp/vendor")
           missing=[]
+          def validate(p,abi):
+              if not p.is_file():
+                  missing.append(str(p)+" missing")
+                  return
+              b=p.read_bytes()[:20]
+              if b[:4]!=b"\x7fELF":
+                  missing.append(str(p)+" is not ELF (likely still an LFS pointer)")
+                  return
+              machine=struct.unpack("<H",b[18:20])[0]
+              expected=183 if abi=="arm64-v8a" else 40
+              if machine!=expected: missing.append(str(p)+" architecture mismatch")
+              else: print("Validated",abi,p.name)
           for abi in ("arm64-v8a","armeabi-v7a"):
               d=root/abi
-              for name in required:
-                  p=d/name
-                  if not p.is_file():
-                      missing.append(str(p)+" missing")
-                      continue
-                  b=p.read_bytes()[:20]
-                  if b[:4]!=b"\x7fELF":
-                      missing.append(str(p)+" is not ELF (likely still LFS pointer)")
-                      continue
-                  machine=struct.unpack("<H",b[18:20])[0]
-                  expected=183 if abi=="arm64-v8a" else 40
-                  if machine!=expected: missing.append(str(p)+" architecture mismatch")
-                  else: print("Validated",abi,name)
+              openal="libOpenAL64.so" if abi=="arm64-v8a" else "libOpenAL32.so"
+              for name in ("libAML.so","libluajit-5.1.so","libmonetloader.so",openal):
+                  validate(d/name,abi)
+              for name in ("libbass.so","libbass_ssl.so","libbass_fx.so"):
+                  validate(vendor/"bass"/"libs"/abi/name,abi)
+              gloss_dir="ARM64" if abi=="arm64-v8a" else "ARM"
+              validate(vendor/"GlossHook"/"libs"/gloss_dir/"libGlossHook.so",abi)
           if missing: raise SystemExit("\n".join(missing))
           PY
       - name: Build Debug APK
